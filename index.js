@@ -5,7 +5,7 @@
 // --- 1. استدعاء المكتبات والإعدادات الأولية ---
 const { Telegraf, Markup } = require('telegraf');
 const { Pool } = require('pg');
-const axios = require('axios');
+const { enqueueBroadcast, enqueueUnpinAll } = require('./lib/broadcast');
 
 // --- 2. تهيئة Pooler الاتصال بـ Supabase ---
 const pool = new Pool({
@@ -35,18 +35,8 @@ async function getClient() {
 // دالة جديدة لبدء مهمة إلغاء التثبيت في الخلفية
 async function startUnpinAllJob(ctx, client) {
     try {
-        const userId = String(ctx.from.id);
-        const insertQuery = `
-            INSERT INTO public.background_jobs (job_type, triggered_by_user_id)
-            VALUES ('unpin_all', $1)
-            RETURNING id;
-        `;
-        const result = await client.query(insertQuery, [userId]);
-        const jobId = result.rows[0].id;
+        await enqueueUnpinAll(client, String(ctx.from.id));
 
-        // إرسال طلب لـ Google Script لبدء المهمة
-        await axios.post(process.env.GOOGLE_SCRIPT_URL, { jobId });
-        
         await ctx.answerCbQuery('✅ تم بدء عملية إلغاء التثبيت في الخلفية. سيصلك تقرير برسالة جديدة عند الانتهاء.', { show_alert: true });
 
     } catch(error) {
@@ -777,20 +767,10 @@ const mainMessageHandler = async (ctx) => {
                     const statusMessage = await ctx.reply('⏳ جارٍ تسجيل حزمة الرسائل وإرسالها للمعالجة...');
                     
                     try {
-                        const jobData = { messages: collectedMessages };
+                        const { total } = await enqueueBroadcast(client, { messages: collectedMessages, triggeredBy: userId });
 
-                        const insertQuery = `
-                            INSERT INTO public.background_jobs (job_type, job_data, triggered_by_user_id)
-                            VALUES ('broadcast', $1::jsonb, $2)
-                            RETURNING id;
-                        `;
-                        const result = await client.query(insertQuery, [JSON.stringify(jobData), userId]);
-                        const jobId = result.rows[0].id;
-
-                        await axios.post(process.env.GOOGLE_SCRIPT_URL, { jobId });
-                        
                         await ctx.telegram.editMessageText(ctx.chat.id, statusMessage.message_id, undefined,
-                            `✅ تم بدء عملية بث ${collectedMessages.length} رسالة في الخلفية. سيصلك تقرير عند الانتهاة.`
+                            `✅ تم تسجيل بث ${collectedMessages.length} رسالة لـ ${total} مستخدم وسيبدأ الإرسال خلال ثوانٍ في الخلفية. سيصلك تقرير عند الانتهاء.`
                         );
 
                     } catch (error) {
