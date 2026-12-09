@@ -4,12 +4,20 @@
     {
       "src": "index.js",
       "use": "@vercel/node"
+    },
+    {
+      "src": "api/broadcast/worker.js",
+      "use": "@vercel/node"
     }
   ],
   "routes": [
     {
       "src": "/api/bot",
       "dest": "index.js"
+    },
+    {
+      "src": "/api/broadcast/worker",
+      "dest": "api/broadcast/worker.js"
     }
   ]
 }
